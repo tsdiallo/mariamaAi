@@ -16,3 +16,4 @@ public/audio/*
 !public/audio/.gitkeep
 tsconfig.tsbuildinfo
 next-env.d.ts
+.vercel
