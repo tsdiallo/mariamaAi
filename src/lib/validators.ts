@@ -12,7 +12,7 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email("Email invalide"),
-  password: z.string().min(8, "Mot de passe trop court").max(128),
+  password: z.string().min(1, "Mot de passe requis").max(128),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 

@@ -3,29 +3,53 @@ import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
-async function main() {
-  const email = "demo@mariama.app";
-  const passwordHash = await bcrypt.hash("demo1234", 12);
+type SeedUser = {
+  email: string;
+  name: string;
+  password: string;
+  preferredLanguage: PreferredLanguage;
+  responseMode: ResponseMode;
+};
 
-  const user = await prisma.user.upsert({
-    where: { email },
-    update: {},
-    create: {
-      email,
-      name: "Demo Mariama",
-      passwordHash,
-      profile: {
-        create: {
-          preferredLanguage: PreferredLanguage.WOLOF,
-          responseMode: ResponseMode.VOICE_SHORT,
-          saveHistory: true,
+const SEED_USERS: SeedUser[] = [
+  {
+    email: "admin@admin.com",
+    name: "Admin",
+    password: "admin",
+    preferredLanguage: PreferredLanguage.MIXED,
+    responseMode: ResponseMode.EXPLANATION,
+  },
+  {
+    email: "demo@mariama.app",
+    name: "Demo Mariama",
+    password: "demo1234",
+    preferredLanguage: PreferredLanguage.WOLOF,
+    responseMode: ResponseMode.VOICE_SHORT,
+  },
+];
+
+async function main() {
+  for (const u of SEED_USERS) {
+    const passwordHash = await bcrypt.hash(u.password, 12);
+    const user = await prisma.user.upsert({
+      where: { email: u.email },
+      update: { passwordHash, name: u.name },
+      create: {
+        email: u.email,
+        name: u.name,
+        passwordHash,
+        profile: {
+          create: {
+            preferredLanguage: u.preferredLanguage,
+            responseMode: u.responseMode,
+            saveHistory: true,
+          },
         },
       },
-    },
-  });
-
-  // eslint-disable-next-line no-console
-  console.log("Seeded demo user:", user.email);
+    });
+    // eslint-disable-next-line no-console
+    console.log(`Seeded user: ${user.email}`);
+  }
 }
 
 main()
