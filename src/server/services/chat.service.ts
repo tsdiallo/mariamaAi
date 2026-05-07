@@ -1,0 +1,130 @@
+import {
+  buildSystemPrompt,
+  fallbackResponse,
+  greetingResponse,
+  safeParseMariamaJson,
+  type MariamaResponse,
+} from "@/lib/mariama-prompt";
+import { detectSensitiveContent } from "@/lib/security";
+import type { PreferredLanguage, ResponseMode } from "@prisma/client";
+
+export type GenerateInput = {
+  userMessage: string;
+  history: { role: "user" | "assistant"; content: string }[];
+  preferredLanguage: PreferredLanguage;
+  responseMode: ResponseMode;
+};
+
+export async function generateMariamaReply(
+  input: GenerateInput,
+): Promise<MariamaResponse> {
+  const provider = (process.env.AI_PROVIDER ?? "mock").toLowerCase();
+  const sensitive = detectSensitiveContent(input.userMessage);
+
+  if (provider === "openai" && process.env.OPENAI_API_KEY) {
+    try {
+      const reply = await callOpenAi(input);
+      if (reply) {
+        if (sensitive.hit) reply.sensitive_data_warning = true;
+        return reply;
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn("[mariama] OpenAI failed, falling back:", String(err));
+    }
+  }
+
+  return mockReply(input, sensitive.hit);
+}
+
+async function callOpenAi(input: GenerateInput): Promise<MariamaResponse | null> {
+  const model = process.env.OPENAI_MODEL ?? "gpt-4o-mini";
+  const systemPrompt = buildSystemPrompt({
+    preferredLanguage: input.preferredLanguage,
+    responseMode: input.responseMode,
+  });
+
+  const messages = [
+    { role: "system" as const, content: systemPrompt },
+    ...input.history.slice(-12).map((m) => ({
+      role: m.role,
+      content: m.content,
+    })),
+    { role: "user" as const, content: input.userMessage },
+  ];
+
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.5,
+      response_format: { type: "json_object" },
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`openai_error:${res.status}:${errText.slice(0, 160)}`);
+  }
+
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string } }[];
+  };
+  const raw = data.choices?.[0]?.message?.content ?? "";
+  const parsed = safeParseMariamaJson(raw);
+  return parsed;
+}
+
+function mockReply(
+  input: GenerateInput,
+  sensitive: boolean,
+): MariamaResponse {
+  const lower = input.userMessage.toLowerCase().trim();
+
+  if (!lower) return greetingResponse();
+
+  if (lower.includes("français") || lower.includes("francais")) {
+    return {
+      language: "fr",
+      mode: "voice_short",
+      tts_text:
+        "D'accord, je te parle en français. Dis-moi ce que tu veux savoir.",
+      display_text:
+        "D'accord, je te parle en français. Dis-moi ce que tu veux savoir.",
+      sensitive_data_warning: sensitive,
+    };
+  }
+
+  if (lower.includes("salam") || lower.includes("nan nga def")) {
+    return {
+      language: "wo",
+      mode: "voice_short",
+      tts_text:
+        "Wa salaam alaykum. Maa ngi fi rekk, alhamdulilaay. Kii nga bëgg ma laaj?",
+      display_text:
+        "Wa salaam alaykum. Maa ngi fi rekk, alhamdulilaay. Kii nga bëgg ma laaj ?",
+      sensitive_data_warning: sensitive,
+    };
+  }
+
+  if (sensitive) {
+    return {
+      language: "wo",
+      mode: "voice_short",
+      tts_text:
+        "Boul ma yónne mukk sa baat-jëfandiku, sa kaartu bànk wala sa code secret. Liggéey ngir sa kaaraange.",
+      display_text:
+        "Ne me partage jamais ton mot de passe, ta carte bancaire ou un code secret. C'est pour ta sécurité.",
+      sensitive_data_warning: true,
+    };
+  }
+
+  const fallback = fallbackResponse(input.userMessage);
+  fallback.sensitive_data_warning = sensitive;
+  return fallback;
+}
