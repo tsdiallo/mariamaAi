@@ -1,0 +1,171 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// -----------------------------
+// Enums
+// -----------------------------
+enum PreferredLanguage {
+  WOLOF
+  FRENCH
+  MIXED
+}
+
+enum ResponseMode {
+  VOICE_SHORT
+  EXPLANATION
+  TECHNICAL
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+enum MessageLanguage {
+  WOLOF
+  FRENCH
+  MIXED
+}
+
+enum AudioStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+// -----------------------------
+// Auth.js compatible models
+// -----------------------------
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts         Account[]
+  sessions         Session[]
+  profile          UserProfile?
+  conversations    Conversation[]
+  audioGenerations AudioGeneration[]
+  safetyEvents     SafetyEvent[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// -----------------------------
+// App-specific models
+// -----------------------------
+model UserProfile {
+  id                String            @id @default(cuid())
+  userId            String            @unique
+  preferredLanguage PreferredLanguage @default(WOLOF)
+  responseMode      ResponseMode      @default(VOICE_SHORT)
+  saveHistory       Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Conversation {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String   @default("Nouvelle conversation")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([userId, updatedAt])
+}
+
+model Message {
+  id             String          @id @default(cuid())
+  conversationId String
+  role           MessageRole
+  content        String          @db.Text
+  language       MessageLanguage @default(MIXED)
+  audioUrl       String?
+  createdAt      DateTime        @default(now())
+
+  conversation     Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  audioGenerations AudioGeneration[]
+
+  @@index([conversationId, createdAt])
+}
+
+model AudioGeneration {
+  id        String      @id @default(cuid())
+  userId    String
+  messageId String?
+  provider  String
+  model     String
+  inputText String      @db.Text
+  audioUrl  String?
+  status    AudioStatus @default(PENDING)
+  error     String?
+  createdAt DateTime    @default(now())
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message Message? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+model SafetyEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  type      String
+  message   String   @db.Text
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([type, createdAt])
+}

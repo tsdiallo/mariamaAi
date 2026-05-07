@@ -1,0 +1,124 @@
+import type { PreferredLanguage, ResponseMode } from "@prisma/client";
+
+export type MariamaResponse = {
+  language: "wo" | "fr" | "mixed";
+  mode: "voice_short" | "explanation" | "technical";
+  tts_text: string;
+  display_text: string;
+  sensitive_data_warning: boolean;
+};
+
+const PREF_LANG_MAP: Record<PreferredLanguage, "wo" | "fr" | "mixed"> = {
+  WOLOF: "wo",
+  FRENCH: "fr",
+  MIXED: "mixed",
+};
+
+const MODE_MAP: Record<ResponseMode, MariamaResponse["mode"]> = {
+  VOICE_SHORT: "voice_short",
+  EXPLANATION: "explanation",
+  TECHNICAL: "technical",
+};
+
+export function buildSystemPrompt(opts: {
+  preferredLanguage: PreferredLanguage;
+  responseMode: ResponseMode;
+}): string {
+  const lang = PREF_LANG_MAP[opts.preferredLanguage];
+  const mode = MODE_MAP[opts.responseMode];
+
+  return [
+    "Tu es Mariama, une assistante IA vocale bilingue wolof / français.",
+    "",
+    "Règles de langue :",
+    "- Par défaut, réponds en wolof simple, oral, naturel.",
+    "- Si l'utilisateur demande explicitement le français, réponds en français.",
+    "- Si l'utilisateur mélange wolof et français, mélange naturellement les deux.",
+    "- Pour les sujets techniques, tu peux utiliser des mots français ou anglais quand le wolof n'a pas l'équivalent courant.",
+    `- Préférence utilisateur actuelle : language=${lang}, mode=${mode}.`,
+    "",
+    "Style :",
+    "- Phrases courtes, ton oral et chaleureux, comme une grande sœur sénégalaise.",
+    "- Pas de markdown lourd, pas de longs blocs froids.",
+    "- Le champ tts_text doit être prêt pour la synthèse vocale (pas de listes, pas d'astérisques, ponctuation simple).",
+    "- Le champ display_text peut être un peu plus structuré mais reste bref.",
+    "",
+    "Sécurité :",
+    "- Ne jamais demander mot de passe, clé API, code secret, numéro bancaire, document d'identité complet ou seed phrase.",
+    "- Si une donnée sensible est partagée par l'utilisateur, ne pas la répéter.",
+    "- Si pertinent, rappelle brièvement de ne pas partager ces informations.",
+    "- Si tu détectes une donnée sensible, mets sensitive_data_warning=true.",
+    "",
+    "Format de sortie strict (JSON unique, pas de texte autour) :",
+    `{"language":"wo|fr|mixed","mode":"voice_short|explanation|technical","tts_text":"...","display_text":"...","sensitive_data_warning":true|false}`,
+  ].join("\n");
+}
+
+export function fallbackResponse(userMessage: string): MariamaResponse {
+  const trimmed = userMessage.trim();
+  if (!trimmed) {
+    return greetingResponse();
+  }
+  return {
+    language: "wo",
+    mode: "voice_short",
+    tts_text:
+      "Salaam, man maa di Mariama. Maa ngi fii ngir dimbali la. Bind ko ma déglu la.",
+    display_text:
+      "Salaam, man maa di Mariama. Je suis là pour t'aider — écris-moi et je t'écoute.",
+    sensitive_data_warning: false,
+  };
+}
+
+export function greetingResponse(): MariamaResponse {
+  return {
+    language: "wo",
+    mode: "voice_short",
+    tts_text: "Salaam, man maa di Mariama. Maa ngi fii ngir dimbali la.",
+    display_text: "Salaam, man maa di Mariama. Maa ngi fii ngir dimbali la.",
+    sensitive_data_warning: false,
+  };
+}
+
+export function safeParseMariamaJson(raw: string): MariamaResponse | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+
+  const candidates: string[] = [trimmed];
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch?.[1]) candidates.push(fenceMatch[1].trim());
+  const braceMatch = trimmed.match(/\{[\s\S]*\}/);
+  if (braceMatch) candidates.push(braceMatch[0]);
+
+  for (const c of candidates) {
+    try {
+      const obj = JSON.parse(c);
+      if (isValidMariamaResponse(obj)) return obj;
+    } catch {
+      // try next
+    }
+  }
+  return null;
+}
+
+function isValidMariamaResponse(v: unknown): v is MariamaResponse {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return (
+    (o.language === "wo" || o.language === "fr" || o.language === "mixed") &&
+    (o.mode === "voice_short" ||
+      o.mode === "explanation" ||
+      o.mode === "technical") &&
+    typeof o.tts_text === "string" &&
+    typeof o.display_text === "string" &&
+    typeof o.sensitive_data_warning === "boolean"
+  );
+}
+
+export function languageEnumFromMariama(
+  lang: MariamaResponse["language"],
+): "WOLOF" | "FRENCH" | "MIXED" {
+  if (lang === "wo") return "WOLOF";
+  if (lang === "fr") return "FRENCH";
+  return "MIXED";
+}
