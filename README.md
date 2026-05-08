@@ -61,9 +61,10 @@ Puis remplis les variables d'environnement décrites plus bas.
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Identifiants Google OAuth (laisse vide pour désactiver). |
 | `HF_API_TOKEN` | Token Hugging Face (laisse vide pour désactiver le TTS). |
 | `HF_TTS_MODEL` | Modèle TTS, par défaut `galsenai/xTTS-v2-wolof`. |
-| `AI_PROVIDER` | `mock` (défaut) ou `openai`. |
+| `AI_PROVIDER` | `mock` (défaut), `openai` ou `huggingface`. |
 | `OPENAI_API_KEY` | Requise si `AI_PROVIDER=openai`. |
 | `OPENAI_MODEL` | Modèle OpenAI (défaut `gpt-4o-mini`). |
+| `HF_LLM_MODEL` | Modèle LLM via HF router si `AI_PROVIDER=huggingface` (défaut `Qwen/Qwen2.5-7B-Instruct`). |
 | `NEXT_PUBLIC_APP_NAME` | Nom affiché dans l'UI. |
 
 Aucun secret ne doit être committé. `.env` est ignoré par git.

@@ -34,7 +34,67 @@ export async function generateMariamaReply(
     }
   }
 
+  if (provider === "huggingface" && process.env.HF_API_TOKEN) {
+    try {
+      const reply = await callHuggingFace(input);
+      if (reply) {
+        if (sensitive.hit) reply.sensitive_data_warning = true;
+        return reply;
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn("[mariama] HuggingFace failed, falling back:", String(err));
+    }
+  }
+
   return mockReply(input, sensitive.hit);
+}
+
+async function callHuggingFace(
+  input: GenerateInput,
+): Promise<MariamaResponse | null> {
+  const model = process.env.HF_LLM_MODEL ?? "Qwen/Qwen2.5-7B-Instruct";
+  const systemPrompt = buildSystemPrompt({
+    preferredLanguage: input.preferredLanguage,
+    responseMode: input.responseMode,
+  });
+
+  const messages = [
+    { role: "system" as const, content: systemPrompt },
+    ...input.history.slice(-12).map((m) => ({
+      role: m.role,
+      content: m.content,
+    })),
+    { role: "user" as const, content: input.userMessage },
+  ];
+
+  const res = await fetch(
+    "https://router.huggingface.co/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${process.env.HF_API_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature: 0.5,
+        max_tokens: 512,
+      }),
+    },
+  );
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`hf_llm_error:${res.status}:${errText.slice(0, 200)}`);
+  }
+
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string } }[];
+  };
+  const raw = data.choices?.[0]?.message?.content ?? "";
+  return safeParseMariamaJson(raw);
 }
 
 async function callOpenAi(input: GenerateInput): Promise<MariamaResponse | null> {
