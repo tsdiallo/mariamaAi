@@ -1,4 +1,5 @@
 import {
+  buildFrenchOnlySystemPrompt,
   buildSystemPrompt,
   fallbackResponse,
   greetingResponse,
@@ -93,12 +94,15 @@ async function runTranslationPipeline(
     })),
   );
 
-  const frenchReply = await callHuggingFace({
-    ...input,
-    userMessage: userInputInFrench,
-    history: translatedHistory,
-    preferredLanguage: "FRENCH",
-  });
+  const frenchReply = await callHuggingFace(
+    {
+      ...input,
+      userMessage: userInputInFrench,
+      history: translatedHistory,
+      preferredLanguage: "FRENCH",
+    },
+    { systemPrompt: buildFrenchOnlySystemPrompt({ responseMode: input.responseMode }) },
+  );
   if (!frenchReply) return null;
 
   const wantsWolofOutput =
@@ -125,12 +129,15 @@ async function runTranslationPipeline(
 
 async function callHuggingFace(
   input: GenerateInput,
+  opts: { systemPrompt?: string } = {},
 ): Promise<MariamaResponse | null> {
   const model = process.env.HF_LLM_MODEL ?? "Qwen/Qwen2.5-7B-Instruct";
-  const systemPrompt = buildSystemPrompt({
-    preferredLanguage: input.preferredLanguage,
-    responseMode: input.responseMode,
-  });
+  const systemPrompt =
+    opts.systemPrompt ??
+    buildSystemPrompt({
+      preferredLanguage: input.preferredLanguage,
+      responseMode: input.responseMode,
+    });
 
   const messages = [
     { role: "system" as const, content: systemPrompt },

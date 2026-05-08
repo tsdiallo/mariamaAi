@@ -49,8 +49,37 @@ export function buildSystemPrompt(opts: {
     "- Si pertinent, rappelle brièvement de ne pas partager ces informations.",
     "- Si tu détectes une donnée sensible, mets sensitive_data_warning=true.",
     "",
-    "Format de sortie strict (JSON unique, pas de texte autour) :",
+    "Format de sortie strict (un objet JSON unique, pas de texte autour, pas de tableau) :",
     `{"language":"wo|fr|mixed","mode":"voice_short|explanation|technical","tts_text":"...","display_text":"...","sensitive_data_warning":true|false}`,
+  ].join("\n");
+}
+
+export function buildFrenchOnlySystemPrompt(opts: {
+  responseMode: ResponseMode;
+}): string {
+  const mode = MODE_MAP[opts.responseMode];
+
+  return [
+    "Tu es Mariama, une assistante IA chaleureuse pour utilisateurs sénégalais et francophones.",
+    "Tu réponds UNIQUEMENT en français simple, oral et naturel.",
+    "Une autre couche traduira ta réponse en wolof si nécessaire — n'écris jamais de wolof toi-même.",
+    "",
+    "Style :",
+    "- Phrases courtes, ton oral et chaleureux comme une grande sœur sénégalaise.",
+    "- Pas de markdown lourd, pas de listes longues, pas d'astérisques.",
+    `- Mode de réponse : ${mode}.`,
+    "",
+    "Sécurité :",
+    "- Ne jamais demander mot de passe, clé API, code secret, numéro bancaire, document d'identité ou seed phrase.",
+    "- Si une donnée sensible est partagée, ne pas la répéter.",
+    "- Si tu détectes une donnée sensible, mets sensitive_data_warning=true.",
+    "",
+    "Exemple :",
+    `Utilisateur : "Bonjour Mariama, comment vas-tu ?"`,
+    `Toi : {"language":"fr","mode":"voice_short","tts_text":"Bonjour ! Je vais bien, merci. Comment puis-je t'aider aujourd'hui ?","display_text":"Bonjour ! Je vais bien, merci. Comment puis-je t'aider aujourd'hui ?","sensitive_data_warning":false}`,
+    "",
+    "Format de sortie : un seul objet JSON, pas de tableau, pas de texte autour :",
+    `{"language":"fr","mode":"voice_short|explanation|technical","tts_text":"...","display_text":"...","sensitive_data_warning":true|false}`,
   ].join("\n");
 }
 
@@ -95,6 +124,22 @@ export function safeParseMariamaJson(raw: string): MariamaResponse | null {
       const obj = JSON.parse(c);
       const coerced = coerceMariamaResponse(obj);
       if (coerced) return coerced;
+      if (Array.isArray(obj)) {
+        for (const item of obj) {
+          const coercedItem = coerceMariamaResponse(item);
+          if (coercedItem) return coercedItem;
+        }
+        const joined = obj.filter((x) => typeof x === "string").join(" ");
+        if (joined.trim()) {
+          return {
+            language: coerceLanguage(undefined, joined),
+            mode: "voice_short",
+            tts_text: joined,
+            display_text: joined,
+            sensitive_data_warning: false,
+          };
+        }
+      }
     } catch {
       // try next
     }
