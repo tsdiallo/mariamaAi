@@ -93,7 +93,8 @@ export function safeParseMariamaJson(raw: string): MariamaResponse | null {
   for (const c of candidates) {
     try {
       const obj = JSON.parse(c);
-      if (isValidMariamaResponse(obj)) return obj;
+      const coerced = coerceMariamaResponse(obj);
+      if (coerced) return coerced;
     } catch {
       // try next
     }
@@ -101,18 +102,59 @@ export function safeParseMariamaJson(raw: string): MariamaResponse | null {
   return null;
 }
 
-function isValidMariamaResponse(v: unknown): v is MariamaResponse {
-  if (!v || typeof v !== "object") return false;
+function coerceMariamaResponse(v: unknown): MariamaResponse | null {
+  if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
-  return (
-    (o.language === "wo" || o.language === "fr" || o.language === "mixed") &&
-    (o.mode === "voice_short" ||
-      o.mode === "explanation" ||
-      o.mode === "technical") &&
-    typeof o.tts_text === "string" &&
-    typeof o.display_text === "string" &&
-    typeof o.sensitive_data_warning === "boolean"
+
+  const display = typeof o.display_text === "string" ? o.display_text : "";
+  const tts = typeof o.tts_text === "string" ? o.tts_text : display;
+
+  const text = display || tts;
+  if (!text) return null;
+
+  return {
+    language: coerceLanguage(o.language, text),
+    mode: coerceMode(o.mode),
+    tts_text: tts || display,
+    display_text: display || tts,
+    sensitive_data_warning: Boolean(o.sensitive_data_warning),
+  };
+}
+
+function coerceLanguage(
+  v: unknown,
+  text: string,
+): MariamaResponse["language"] {
+  if (typeof v === "string") {
+    const lower = v.toLowerCase();
+    if (lower.includes("wo") && lower.includes("fr")) return "mixed";
+    if (lower === "wo" || lower === "wolof") return "wo";
+    if (lower === "fr" || lower === "french" || lower === "français")
+      return "fr";
+    if (lower === "mixed" || lower === "mix" || lower === "both")
+      return "mixed";
+  }
+  const t = text.toLowerCase();
+  const hasWolofMarkers = /\b(maa|man|nga|naka|salaam|salam|jamm|noo|nu|fii)\b/.test(
+    t,
   );
+  const hasFrenchMarkers = /\b(le|la|les|je|tu|nous|bonjour|merci|salut)\b/.test(
+    t,
+  );
+  if (hasWolofMarkers && hasFrenchMarkers) return "mixed";
+  if (hasWolofMarkers) return "wo";
+  if (hasFrenchMarkers) return "fr";
+  return "mixed";
+}
+
+function coerceMode(v: unknown): MariamaResponse["mode"] {
+  if (
+    v === "voice_short" ||
+    v === "explanation" ||
+    v === "technical"
+  )
+    return v;
+  return "voice_short";
 }
 
 export function languageEnumFromMariama(

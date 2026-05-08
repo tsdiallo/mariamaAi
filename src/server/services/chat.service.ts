@@ -79,8 +79,9 @@ async function callHuggingFace(
       body: JSON.stringify({
         model,
         messages,
-        temperature: 0.5,
+        temperature: 0.3,
         max_tokens: 512,
+        response_format: { type: "json_object" },
       }),
     },
   );
