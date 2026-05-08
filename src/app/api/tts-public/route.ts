@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { rateLimit } from "@/lib/rate-limit";
-import { synthesizeWolofTts } from "@/lib/tts";
+import { synthesizeWolof } from "@/server/services/voice.service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,16 +13,9 @@ const bodySchema = z.object({
 export async function POST(req: Request) {
   const ip =
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  const limit = rateLimit(`tts-public:${ip}`, 5, 60_000);
+  const limit = rateLimit(`tts-public:${ip}`, 10, 60_000);
   if (!limit.allowed) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
-  }
-
-  if (!process.env.HF_API_TOKEN) {
-    return NextResponse.json(
-      { error: "missing_token", message: "TTS non configuré côté serveur." },
-      { status: 503 },
-    );
   }
 
   let body: unknown;
@@ -40,21 +33,16 @@ export async function POST(req: Request) {
     );
   }
 
-  try {
-    const result = await synthesizeWolofTts(parsed.data.text);
-    return NextResponse.json({
-      ok: true,
-      audioBase64: result.audioBase64,
-      mimeType: result.mimeType,
-    });
-  } catch (err) {
+  const result = await synthesizeWolof(parsed.data.text);
+  if (!result) {
     return NextResponse.json(
-      {
-        error: "synthesis_failed",
-        message: "Synthèse vocale impossible.",
-        detail: err instanceof Error ? err.message.slice(0, 200) : "unknown",
-      },
+      { error: "synthesis_failed", message: "TTS Space indisponible." },
       { status: 502 },
     );
   }
+  return NextResponse.json({
+    ok: true,
+    audioBase64: result.audioBase64,
+    mimeType: result.mimeType,
+  });
 }
