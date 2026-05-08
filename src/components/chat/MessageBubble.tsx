@@ -50,7 +50,11 @@ export function MessageBubble({ message }: { message: DisplayMessage }) {
         )}
 
         {!isUser && message.ttsText && (
-          <AudioPlayer text={message.ttsText} messageId={message.id} />
+          <AudioPlayer
+            text={message.ttsText}
+            messageId={message.id}
+            language={message.language}
+          />
         )}
       </div>
     </div>

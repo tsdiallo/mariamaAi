@@ -1,43 +1,49 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {
+  isBrowserTtsAvailable,
+  speakInBrowser,
+  stopBrowserTts,
+} from "@/lib/browser-tts";
 
 type Props = {
   text: string;
   messageId?: string;
+  language?: "wo" | "fr" | "mixed";
 };
 
-type Status = "idle" | "loading" | "ready" | "error";
+type Status = "idle" | "loading" | "ready" | "browser_speaking" | "error";
 
-export function AudioPlayer({ text, messageId }: Props) {
+export function AudioPlayer({ text, messageId, language = "mixed" }: Props) {
   const [status, setStatus] = useState<Status>("idle");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [usedBrowserFallback, setUsedBrowserFallback] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     return () => {
       if (audioUrl) URL.revokeObjectURL(audioUrl);
+      stopBrowserTts();
     };
   }, [audioUrl]);
 
   async function fetchAudio() {
     setStatus("loading");
     setErrorMsg(null);
+    setUsedBrowserFallback(false);
     try {
       const res = await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, messageId }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        setStatus("error");
-        setErrorMsg(
-          data?.message ?? "Synthèse vocale indisponible pour le moment.",
-        );
+        await fallbackToBrowser();
         return;
       }
+      const data = await res.json();
       const buffer = base64ToArrayBuffer(data.audioBase64 as string);
       const blob = new Blob([buffer], {
         type: (data.mimeType as string) ?? "audio/wav",
@@ -47,8 +53,24 @@ export function AudioPlayer({ text, messageId }: Props) {
       setStatus("ready");
       setTimeout(() => audioRef.current?.play().catch(() => {}), 50);
     } catch {
+      await fallbackToBrowser();
+    }
+  }
+
+  async function fallbackToBrowser() {
+    if (!isBrowserTtsAvailable()) {
       setStatus("error");
-      setErrorMsg("Erreur réseau pendant la synthèse.");
+      setErrorMsg("Synthèse vocale indisponible.");
+      return;
+    }
+    setUsedBrowserFallback(true);
+    setStatus("browser_speaking");
+    const result = await speakInBrowser(text, language);
+    if (result.ok) {
+      setStatus("idle");
+    } else {
+      setStatus("error");
+      setErrorMsg("Synthèse vocale indisponible sur ce navigateur.");
     }
   }
 
@@ -58,10 +80,12 @@ export function AudioPlayer({ text, messageId }: Props) {
         <button
           type="button"
           onClick={fetchAudio}
-          disabled={status === "loading"}
+          disabled={status === "loading" || status === "browser_speaking"}
           className="inline-flex w-fit items-center gap-1 rounded-full border border-brand-200 bg-white px-3 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-60"
         >
-          {status === "loading" ? "Génération…" : "🔊 Écouter"}
+          {status === "loading" && "Génération…"}
+          {status === "browser_speaking" && "🗣 Lecture navigateur…"}
+          {(status === "idle" || status === "error") && "🔊 Écouter"}
         </button>
       )}
       {audioUrl && (
@@ -71,6 +95,11 @@ export function AudioPlayer({ text, messageId }: Props) {
           controls
           className="mt-1 w-full max-w-xs"
         />
+      )}
+      {usedBrowserFallback && status !== "error" && (
+        <p className="text-[10px] text-neutral-500">
+          Voix navigateur (fallback français) — TTS wolof natif désactivé.
+        </p>
       )}
       {errorMsg && (
         <p className="text-xs text-red-600" role="alert">

@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  isBrowserTtsAvailable,
+  speakInBrowser,
+  stopBrowserTts,
+} from "@/lib/browser-tts";
 
 type ChatApiMessage = {
   language: "wo" | "fr" | "mixed";
@@ -187,41 +192,51 @@ function Bubble({ m }: { m: DisplayMsg }) {
             ⚠ Ne partage jamais mot de passe, code secret ou seed phrase.
           </p>
         )}
-        {!isUser && m.ttsText && <PublicAudio text={m.ttsText} />}
+        {!isUser && m.ttsText && (
+          <PublicAudio text={m.ttsText} language={m.language} />
+        )}
       </div>
     </div>
   );
 }
 
-function PublicAudio({ text }: { text: string }) {
-  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">(
-    "idle",
-  );
+function PublicAudio({
+  text,
+  language = "mixed",
+}: {
+  text: string;
+  language?: "wo" | "fr" | "mixed";
+}) {
+  const [status, setStatus] = useState<
+    "idle" | "loading" | "ready" | "browser_speaking" | "error"
+  >("idle");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [usedBrowserFallback, setUsedBrowserFallback] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     return () => {
       if (audioUrl) URL.revokeObjectURL(audioUrl);
+      stopBrowserTts();
     };
   }, [audioUrl]);
 
   async function fetchAudio() {
     setStatus("loading");
     setErr(null);
+    setUsedBrowserFallback(false);
     try {
       const res = await fetch("/api/tts-public", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
       });
-      const data = await res.json();
       if (!res.ok) {
-        setStatus("error");
-        setErr(data?.message ?? "TTS indisponible.");
+        await fallbackToBrowser();
         return;
       }
+      const data = await res.json();
       const buffer = base64ToArrayBuffer(data.audioBase64 as string);
       const blob = new Blob([buffer], {
         type: (data.mimeType as string) ?? "audio/wav",
@@ -231,8 +246,24 @@ function PublicAudio({ text }: { text: string }) {
       setStatus("ready");
       setTimeout(() => audioRef.current?.play().catch(() => {}), 50);
     } catch {
+      await fallbackToBrowser();
+    }
+  }
+
+  async function fallbackToBrowser() {
+    if (!isBrowserTtsAvailable()) {
       setStatus("error");
-      setErr("Erreur réseau pendant la synthèse.");
+      setErr("Synthèse vocale indisponible.");
+      return;
+    }
+    setUsedBrowserFallback(true);
+    setStatus("browser_speaking");
+    const result = await speakInBrowser(text, language);
+    if (result.ok) {
+      setStatus("idle");
+    } else {
+      setStatus("error");
+      setErr("Synthèse vocale indisponible sur ce navigateur.");
     }
   }
 
@@ -242,10 +273,12 @@ function PublicAudio({ text }: { text: string }) {
         <button
           type="button"
           onClick={fetchAudio}
-          disabled={status === "loading"}
+          disabled={status === "loading" || status === "browser_speaking"}
           className="inline-flex w-fit items-center gap-1 rounded-full border border-brand-200 bg-white px-3 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-60"
         >
-          {status === "loading" ? "Génération…" : "🔊 Écouter"}
+          {status === "loading" && "Génération…"}
+          {status === "browser_speaking" && "🗣 Lecture navigateur…"}
+          {(status === "idle" || status === "error") && "🔊 Écouter"}
         </button>
       )}
       {audioUrl && (
@@ -255,6 +288,11 @@ function PublicAudio({ text }: { text: string }) {
           controls
           className="mt-1 w-full max-w-xs"
         />
+      )}
+      {usedBrowserFallback && status !== "error" && (
+        <p className="text-[10px] text-neutral-500">
+          Voix navigateur (fallback français) — TTS wolof natif désactivé.
+        </p>
       )}
       {err && (
         <p className="text-xs text-red-600" role="alert">
