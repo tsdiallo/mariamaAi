@@ -6,6 +6,11 @@ import {
   type MariamaResponse,
 } from "@/lib/mariama-prompt";
 import { detectSensitiveContent } from "@/lib/security";
+import {
+  detectWolof,
+  isTranslationEnabled,
+  translate,
+} from "@/server/services/translation.service";
 import type { PreferredLanguage, ResponseMode } from "@prisma/client";
 
 export type GenerateInput = {
@@ -20,6 +25,22 @@ export async function generateMariamaReply(
 ): Promise<MariamaResponse> {
   const provider = (process.env.AI_PROVIDER ?? "mock").toLowerCase();
   const sensitive = detectSensitiveContent(input.userMessage);
+
+  if (isTranslationEnabled() && provider === "huggingface") {
+    try {
+      const reply = await runTranslationPipeline(input);
+      if (reply) {
+        if (sensitive.hit) reply.sensitive_data_warning = true;
+        return reply;
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        "[mariama] translation pipeline failed, falling back:",
+        String(err),
+      );
+    }
+  }
 
   if (provider === "openai" && process.env.OPENAI_API_KEY) {
     try {
@@ -48,6 +69,58 @@ export async function generateMariamaReply(
   }
 
   return mockReply(input, sensitive.hit);
+}
+
+async function runTranslationPipeline(
+  input: GenerateInput,
+): Promise<MariamaResponse | null> {
+  const inputLang = detectWolof(input.userMessage);
+  const userExplicitlyAskedFrench =
+    /\bfran[cç]ais\b|\bparle[- ]moi en fr/i.test(input.userMessage);
+
+  const userInputInFrench =
+    inputLang === "fr"
+      ? input.userMessage
+      : (await translate(input.userMessage, "wo->fr")) ?? input.userMessage;
+
+  const translatedHistory = await Promise.all(
+    input.history.slice(-8).map(async (m) => ({
+      role: m.role,
+      content:
+        m.role === "user" && detectWolof(m.content) !== "fr"
+          ? (await translate(m.content, "wo->fr")) ?? m.content
+          : m.content,
+    })),
+  );
+
+  const frenchReply = await callHuggingFace({
+    ...input,
+    userMessage: userInputInFrench,
+    history: translatedHistory,
+    preferredLanguage: "FRENCH",
+  });
+  if (!frenchReply) return null;
+
+  const wantsWolofOutput =
+    !userExplicitlyAskedFrench &&
+    (input.preferredLanguage === "WOLOF" ||
+      (input.preferredLanguage === "MIXED" && inputLang !== "fr"));
+
+  if (!wantsWolofOutput) {
+    return { ...frenchReply, language: "fr" };
+  }
+
+  const wolofText = await translate(frenchReply.display_text, "fr->wo");
+  if (!wolofText) {
+    return { ...frenchReply, language: "fr" };
+  }
+
+  return {
+    ...frenchReply,
+    language: "wo",
+    display_text: wolofText,
+    tts_text: wolofText,
+  };
 }
 
 async function callHuggingFace(
