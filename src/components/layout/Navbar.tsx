@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME ?? "Mariama";
 
 const links = [
+  { href: "/voice", label: "Voix" },
   { href: "/chat", label: "Chat" },
   { href: "/dashboard", label: "Tableau de bord" },
   { href: "/settings", label: "Paramètres" },

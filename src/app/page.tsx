@@ -20,10 +20,16 @@ export default function HomePage() {
 
         <div className="flex w-full flex-col gap-3 sm:max-w-xs">
           <Link
-            href="/register"
+            href="/voice"
             className="w-full rounded-lg bg-brand-500 px-4 py-3 text-center font-medium text-white shadow-sm hover:bg-brand-600"
           >
-            Commencer
+            🎙 Parler à Mariama
+          </Link>
+          <Link
+            href="/register"
+            className="w-full rounded-lg border border-brand-200 bg-white px-4 py-3 text-center font-medium text-brand-700 hover:bg-brand-100"
+          >
+            Créer un compte
           </Link>
           <Link
             href="/login"
